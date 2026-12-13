@@ -52,6 +52,61 @@ confirm="${wizard_postgres_password_confirm:-}"
 
 log_msg "install_init: 开始校验安装参数"
 
+# ---- 结束仍占用本数据目录的 PostgreSQL 进程（卸载或安装失败后没停干净的遗留实例）----
+# 它们占着端口和数据目录，不清掉新实例起不来，数据快照也必须在没有实例运行时才能做。
+# SIGINT = fast 关闭（回滚未决事务并 checkpoint），与 pg_ctl -m fast 相同。
+stop_stale_postgres() {
+    local re="postgres -D ${pkgvar}/data( |\$)" pid i=0
+    pgrep -f "$re" >/dev/null 2>&1 || return 0
+    for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+        [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]] || continue
+        log_msg "install_init: 发现遗留的 PostgreSQL 进程 ${pid}，先停止"
+        kill -INT "$pid" 2>/dev/null || true
+    done
+    while pgrep -f "$re" >/dev/null 2>&1 && (( i < 60 )); do
+        sleep 1
+        i=$((i + 1 ))
+    done
+    if pgrep -f "$re" >/dev/null 2>&1; then
+        for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+            kill -QUIT "$pid" 2>/dev/null || true
+        done
+        sleep 3
+        for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+            kill -KILL "$pid" 2>/dev/null || true
+        done
+    fi
+    rm -f "${pkgvar}/data/postmaster.pid" "${pkgvar}/run"/.s.PGSQL.* 2>/dev/null || true
+}
+stop_stale_postgres
+
+# ---- 数据保护（说明见 app/scripts/common.sh“安装前数据快照”，与 cmd/upgrade_init 保持一致）----
+# 飞牛在任何一次安装失败后都会回滚并清空应用数据卷，卸载时选择保留的数据也一起被清掉；
+# 共享目录不受影响。安装成功后 install_callback 会删除这份快照。
+data_dir="${pkgvar}/data"
+backup_dir="$(dirname "$(dirname "$pkgvar")")/@appshare/${app_name}/backup"
+if [[ -f "${data_dir}/PG_VERSION" && -d "$backup_dir" && -w "$backup_dir" ]]; then
+    rm -rf "${backup_dir}/pre-install.tmp" 2>/dev/null || true
+    if mkdir -p "${backup_dir}/pre-install.tmp/state" \
+       && cp -a --reflink=auto "$data_dir" "${backup_dir}/pre-install.tmp/data" \
+       && { cp -a "$pkgvar"/.superuser "$pkgvar"/.biz-account "$pkgvar"/.initdb-locale \
+                 "$pkgvar"/.pg-major "$pkgvar"/.pg-version "${backup_dir}/pre-install.tmp/state/" 2>/dev/null || true; } \
+       && { [[ ! -d "$pkgvar/conf.preserved" ]] || cp -a "$pkgvar/conf.preserved" "${backup_dir}/pre-install.tmp/state/conf.preserved"; }; then
+        rm -rf "${backup_dir}/pre-install.old" 2>/dev/null || true
+        if [[ -d "${backup_dir}/pre-install" ]]; then
+            mv "${backup_dir}/pre-install" "${backup_dir}/pre-install.old"
+        fi
+        mv "${backup_dir}/pre-install.tmp" "${backup_dir}/pre-install"
+        rm -rf "${backup_dir}/pre-install.old"
+        log_msg "install_init: 已保留安装前数据快照 ${backup_dir}/pre-install"
+    else
+        rm -rf "${backup_dir}/pre-install.tmp" 2>/dev/null || true
+        log_msg "install_init: 警告，安装前数据快照失败，继续安装"
+    fi
+else
+    log_msg "install_init: 无需数据快照"
+fi
+
 if ! is_uint "$port" || (( port < 1024 || port > 65535 )); then
     fail "服务端口必须是 1024-65535 之间的整数，当前值：${port}"
 fi
