@@ -26,6 +26,12 @@ fi
 log_msg "install_callback: 开始安装初始化"
 ensure_dirs
 
+# 上一次安装失败被飞牛回滚、数据卷被清空：先把 install_init 留在共享目录的快照认领回来，
+# 之后走下面“检测到已有数据目录”的分支，数据与账号都沿用。
+if ! datadir_initialized && adopt_snapshot; then
+    log_msg "已认领安装前数据快照"
+fi
+
 # 打包或传输过程中可能丢失可执行权限，这里统一补齐
 chmod +x "${PG_HOME}"/bin/* 2>/dev/null || true
 chmod +x "${APPDEST}"/bin/* 2>/dev/null || true
@@ -84,19 +90,13 @@ if ! bash "${APP_BASE}/cmd/main" start; then
     fail "PostgreSQL 启动失败，请查看 ${ERR_LOG}"
 fi
 
-# ParadeDB 检索能力：在 postgres / template1 / 业务库中确保 vector 与 pg_search 就绪。
-# template1 中创建后，后续新建的数据库自动继承。
-ensure_paradedb_extensions() {
-    local port db
-    port="$(current_port)"
-    for db in postgres template1 ${db_name:+$db_name}; do
-        run_as_app "$PSQL" -X -h "$RUN_DIR" -p "$port" -U "$(current_superuser)" -d "$db" \
-            -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_search;" \
-            >>"$ERR_LOG" 2>&1 || log_msg "ensure_paradedb_extensions: $db 扩展跳过或已存在"
-    done
-    log_msg "ParadeDB 扩展已就绪（vector + pg_search）"
-}
-ensure_paradedb_extensions
+# ParadeDB 检索能力：postgres / template1 / 业务库中都要有 vector 与 pg_search（函数见 common.sh）。
+# 用向导里的超级用户密码认证，并回查 pg_extension 确认；装不上就让安装失败，不报假成功。
+ensure_paradedb_extensions "$postgres_password" "$db_name" \
+    || fail "ParadeDB 检索扩展（vector / pg_search）安装失败，请查看 ${ERR_LOG}"
+
+# 安装成功：安装前快照完成使命
+drop_snapshot
 
 record_pg_version
 log_msg "install_callback: 安装完成"
