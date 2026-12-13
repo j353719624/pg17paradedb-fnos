@@ -1,6 +1,6 @@
 appname                    = pg17paradedb
 version                    = 17.12.0-1
-display_name               = PostgreSQL 17 (ParadeDB 检索版)
+display_name               = PostgreSQL 17 检索版
 desc                       = 基于 PostgreSQL 17.12 社区版封装，内置 ParadeDB pg_search 0.25.11（BM25 全文/混合检索）与 pgvector 1.0.0 向量扩展，自包含二进制无需联网安装。安装时自动初始化数据目录（UTF-8、SCRAM-SHA-256），可通过应用设置调整端口、共享内存与连接数，适配 WeKnora 等 AI 应用。
 source                     = thirdparty
 platform                   = x86
