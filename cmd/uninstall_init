@@ -22,21 +22,39 @@ log_msg() {
 
 log_msg "uninstall_init: 停止 PostgreSQL"
 
-pid="$(head -n 1 "$pid_file" 2>/dev/null | tr -cd '0-9' || true)"
-
-# 校验进程确实是 postgres，避免 pid 复用时误杀其他进程
-if [[ -n "$pid" ]] && [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]]; then
-    kill -TERM "$pid" 2>/dev/null || true
-    i=0
-    while (( i < 120 )) && kill -0 "$pid" 2>/dev/null; do
+# 结束占用本数据目录的 PostgreSQL：不依赖 pidfile（可能缺失或过期），直接按数据目录路径找进程。
+# 飞牛卸载完应用后不会再帮应用收尾，这里必须确认进程真的退出。
+# SIGINT = fast 关闭（断开客户端、回滚未决事务并 checkpoint），有客户端连着也能数秒内退出；
+# SIGTERM 是 smart 关闭，要等所有客户端自行断开，卸载时往往等满超时才被 SIGKILL。
+stop_postgres() {
+    local re="postgres -D ${pkgvar}/data( |\$)" pid i=0
+    pgrep -f "$re" >/dev/null 2>&1 || return 0
+    for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+        [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]] || continue
+        kill -INT "$pid" 2>/dev/null || true
+    done
+    while pgrep -f "$re" >/dev/null 2>&1 && (( i < 60 )); do
         sleep 1
         i=$((i + 1))
     done
-    if kill -0 "$pid" 2>/dev/null; then
-        log_msg "uninstall_init: 进程未在 120 秒内退出，发送 SIGKILL"
-        kill -KILL "$pid" 2>/dev/null || true
+    if pgrep -f "$re" >/dev/null 2>&1; then
+        log_msg "uninstall_init: 进程未在 60 秒内退出，立即关闭"
+        for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+            kill -QUIT "$pid" 2>/dev/null || true
+        done
+        sleep 3
+        for pid in $(pgrep -f "$re" 2>/dev/null || true); do
+            kill -KILL "$pid" 2>/dev/null || true
+        done
+        sleep 1
     fi
-fi
+    if pgrep -f "$re" >/dev/null 2>&1; then
+        log_msg "uninstall_init: 警告，PostgreSQL 进程仍在运行"
+    else
+        log_msg "uninstall_init: PostgreSQL 已停止"
+    fi
+}
+stop_postgres
 
 rm -f "$pid_file" "${run_dir}"/.s.PGSQL.* "${run_dir}"/.s.PGSQL.*.lock 2>/dev/null || true
 
