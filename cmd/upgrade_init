@@ -23,21 +23,60 @@ log_msg() {
 
 log_msg "upgrade_init: ${TRIM_OLD_APPVER:-unknown} -> ${TRIM_APPVER:-unknown}"
 
-# 升级会替换 target 目录，先停服务，避免运行中的二进制被替换
+# 升级会替换 target 目录，先停服务，避免运行中的二进制被替换。
+# 不依赖 pidfile，直接按数据目录路径找进程；SIGINT = fast 关闭，有客户端连着也能数秒内退出。
 pid="$(head -n 1 "$pid_file" 2>/dev/null | tr -cd '0-9' || true)"
-if [[ -n "$pid" ]] && [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]]; then
-    log_msg "upgrade_init: 停止 PostgreSQL (pid ${pid})"
-    kill -TERM "$pid" 2>/dev/null || true
+upgrade_re="postgres -D ${pkgvar}/data( |\$)"
+if pgrep -f "$upgrade_re" >/dev/null 2>&1; then
+    if [[ -n "$pid" ]] && [[ "$(cat "/proc/${pid}/comm" 2>/dev/null || true)" == "postgres" ]]; then
+        log_msg "upgrade_init: 停止 PostgreSQL (pid ${pid})"
+    fi
+    for upid in $(pgrep -f "$upgrade_re" 2>/dev/null || true); do
+        [[ "$(cat "/proc/${upid}/comm" 2>/dev/null || true)" == "postgres" ]] || continue
+        kill -INT "$upid" 2>/dev/null || true
+    done
     i=0
-    while (( i < 120 )) && kill -0 "$pid" 2>/dev/null; do
+    while pgrep -f "$upgrade_re" >/dev/null 2>&1 && (( i < 60 )); do
         sleep 1
         i=$((i + 1))
     done
-    if kill -0 "$pid" 2>/dev/null; then
-        log_msg "upgrade_init: 进程未在 120 秒内退出，发送 SIGKILL"
-        kill -KILL "$pid" 2>/dev/null || true
+    if pgrep -f "$upgrade_re" >/dev/null 2>&1; then
+        log_msg "upgrade_init: 进程未在 60 秒内退出，立即关闭"
+        for upid in $(pgrep -f "$upgrade_re" 2>/dev/null || true); do
+            kill -QUIT "$upid" 2>/dev/null || true
+        done
+        sleep 3
+        for upid in $(pgrep -f "$upgrade_re" 2>/dev/null || true); do
+            kill -KILL "$upid" 2>/dev/null || true
+        done
     fi
-    rm -f "$pid_file" "${run_dir}"/.s.PGSQL.* 2>/dev/null || true
+fi
+rm -f "$pid_file" "${run_dir}"/.s.PGSQL.* 2>/dev/null || true
+
+# ---- 数据保护（说明见 app/scripts/common.sh“安装前数据快照”，与 cmd/install_init 保持一致）----
+# 飞牛在升级失败后同样会回滚并清空应用数据卷；这里把已停止的数据目录 reflink 克隆到
+# 共享目录，之后重装时 install_callback 会自动认领，升级成功后删除。
+if [[ -f "${pkgvar}/data/PG_VERSION" ]]; then
+    up_backup="$(dirname "$(dirname "$pkgvar")")/@appshare/${app_name}/backup"
+    if [[ -d "$up_backup" && -w "$up_backup" ]]; then
+        rm -rf "${up_backup}/pre-install.tmp" 2>/dev/null || true
+        if mkdir -p "${up_backup}/pre-install.tmp/state" \
+           && cp -a --reflink=auto "${pkgvar}/data" "${up_backup}/pre-install.tmp/data" \
+           && { cp -a "$pkgvar"/.superuser "$pkgvar"/.biz-account "$pkgvar"/.initdb-locale \
+                     "$pkgvar"/.pg-major "$pkgvar"/.pg-version "${up_backup}/pre-install.tmp/state/" 2>/dev/null || true; } \
+           && { [[ ! -d "$pkgvar/conf.preserved" ]] || cp -a "$pkgvar/conf.preserved" "${up_backup}/pre-install.tmp/state/conf.preserved"; }; then
+            rm -rf "${up_backup}/pre-install.old" 2>/dev/null || true
+            if [[ -d "${up_backup}/pre-install" ]]; then
+                mv "${up_backup}/pre-install" "${up_backup}/pre-install.old"
+            fi
+            mv "${up_backup}/pre-install.tmp" "${up_backup}/pre-install"
+            rm -rf "${up_backup}/pre-install.old"
+            log_msg "upgrade_init: 已保留升级前数据快照 ${up_backup}/pre-install"
+        else
+            rm -rf "${up_backup}/pre-install.tmp" 2>/dev/null || true
+            log_msg "upgrade_init: 警告，升级前数据快照失败，继续升级"
+        fi
+    fi
 fi
 
 # 保留旧版二进制：大版本升级（pg_upgrade）需要新旧两套 binary 同场。
