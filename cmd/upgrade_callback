@@ -57,6 +57,9 @@ if [[ "$UPGRADED" == "1" ]]; then
     log_msg "upgrade_callback: 大版本迁移完成（旧数据保留在 ${DATA_OLD}，确认业务正常后可手动删除）"
 fi
 
+# 升级成功：upgrade_init 留在共享目录的升级前快照完成使命
+drop_snapshot
+
 record_pg_version
 log_msg "upgrade_callback: 升级完成"
 exit 0
