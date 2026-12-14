@@ -188,7 +188,7 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "关闭「现在创建数据库与业务账号」时只初始化 postgres 超级用户，数据库和业务账号可稍后手工创建。首次安装按向导初始化并创建账号；卸载保留数据后重装，会按本次向导重新同步账号，并把 postgres 密码重置为本次填写的值，数据本身不受影响。来源选 ipv4 只匹配 IPv4 客户端（国内家宽与手机网络常默认走 IPv6，选 ipv4 时 IPv6 客户端会报 no pg_hba.conf entry），ipv6 只匹配 IPv6 客户端，all 同时匹配两者。任一非 localhost 来源即表示该账号可被对应网段任意主机连接，IPv6 通常是公网可路由地址，请使用强密码。数据目录位于应用数据卷，备份可放到共享目录 pg17paradedb/backup（pg_dump 输出）。卸载保留数据后重装：应用会在安装前自动在共享目录 pg17paradedb/backup 留一份数据快照，安装失败被飞牛回滚后下次安装自动恢复。vector 与 pg_search 会自动安装到 postgres、template1 与业务库，之后新建的数据库自动具备检索能力。WeKnora 的全部数据都存放在本应用的数据目录里，卸载前请先备份。"
+        "helpText": "关闭「现在创建数据库与业务账号」时只初始化 postgres 超级用户，数据库和业务账号可稍后手工创建。首次安装按向导初始化并创建账号；卸载保留数据后重装，会按本次向导重新同步账号，并把 postgres 密码重置为本次填写的值，数据本身不受影响。来源选 ipv4 只匹配 IPv4 客户端（国内家宽与手机网络常默认走 IPv6，选 ipv4 时 IPv6 客户端会报 no pg_hba.conf entry），ipv6 只匹配 IPv6 客户端，all 同时匹配两者。任一非 localhost 来源即表示该账号可被对应网段任意主机连接，IPv6 通常是公网可路由地址，请使用强密码。数据目录位于应用数据卷，备份可放到共享目录 pg17paradedb/backup（pg_dump 输出）。卸载保留数据后重装：应用会在安装前自动在共享目录 pg17paradedb/backup 留一份数据快照，安装失败被飞牛回滚后下次安装自动恢复。vector 与 pg_search 会自动安装到 postgres、template1 与业务库，之后新建的数据库自动具备检索能力。"
       }
     ]
   }
