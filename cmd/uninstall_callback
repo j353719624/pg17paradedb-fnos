@@ -17,7 +17,15 @@ log_msg() {
     printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$log_file" 2>/dev/null || true
 }
 
-remove_flag="$(printf '%s' "${wizard_remove_data:-false}" | tr 'A-Z' 'a-z')"
+# 数据保留选项：单选 wizard_keep_data（keep/delete，默认 keep）；
+# 兼容历史开关字段 wizard_remove_data=true。
+remove_flag="false"
+case "$(printf '%s' "${wizard_keep_data:-keep}" | tr 'A-Z' 'a-z')" in
+    delete|remove) remove_flag="true" ;;
+esac
+case "$(printf '%s' "${wizard_remove_data:-false}" | tr 'A-Z' 'a-z')" in
+    true|1|yes|on) remove_flag="true" ;;
+esac
 
 case "$remove_flag" in
     true|1|yes|on)
