@@ -522,7 +522,7 @@ write_hba() {
         printf '# 超级用户 %s 允许的连接来源\n' "$super_user"
         hba_host_lines all "$super_user" "$postgres_scope"
         printf '# 自定义规则：托管规则之后追加同目录下的 pg_hba.local.conf。\n'
-        printf '# 该文件由用户维护（例如 WeKnora 专用账号），应用重写本文件时不会改动它。\n'
+        printf '# 该文件由用户维护（例如给业务应用添加专用账号），应用重写本文件时不会改动它。\n'
         printf 'include_if_exists pg_hba.local.conf\n'
         printf '# 兜底：本机 socket 连接一律要求 SCRAM 密码\n'
         printf 'local   all       all                             scram-sha-256\n'
