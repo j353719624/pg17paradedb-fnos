@@ -55,11 +55,16 @@ UPG_LOG="${LOG_DIR}/pg_upgrade.log"
 # （历史版本未记录时，sync_accounts 会从实例中探测并补写）
 SUPERUSER_FILE="${PKGVAR}/.superuser"
 
-# 仅当包内自带依赖库（app/lib）时才注入，避免覆盖系统库
-if [[ -d "${APPDEST}/lib" ]]; then
-    LD_LIBRARY_PATH="${APPDEST}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-    export LD_LIBRARY_PATH
-fi
+# 包内自带依赖库时注入加载路径，避免覆盖系统库：
+#   app/lib      随包附加的运行库（如临时补充的依赖）
+#   pgsql/lib    PostgreSQL 自带库，含 pg_search 依赖的 libopenblas / libgfortran / libquadmath
+for _libdir in "${APPDEST}/lib" "${PG_HOME}/lib"; do
+    if [[ -d "$_libdir" ]]; then
+        LD_LIBRARY_PATH="${_libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+        export LD_LIBRARY_PATH
+    fi
+done
+unset _libdir
 
 umask 027
 
@@ -168,18 +173,26 @@ ensure_pg_tree() {
     log_msg "PostgreSQL 二进制已解压到 ${PG_HOME}"
 }
 
-# 检查解压后二进制的动态库依赖，缺失时给出可执行的修复提示
+# 检查解压后二进制与预加载扩展的动态库依赖，缺失时给出可执行的修复提示。
+# pg_search 会被 shared_preload_libraries 预加载（依赖 libopenblas.so.0），
+# 缺库时 postgres 直接启动失败，必须在这里给出明确原因而不是让安装莫名回滚。
 check_libraries() {
-    local missing
-    missing="$(
-        ldd "$POSTGRES" 2>/dev/null \
-            | awk '/not found/ {print $1}' \
-            | sort -u \
-            | tr '\n' ' ' \
-            || true
-    )"
+    local f missing="" m
+    for f in "$POSTGRES" "${PG_HOME}/lib/pg_search.so" "${PG_HOME}/lib/vector.so"; do
+        [[ -f "$f" ]] || continue
+        m="$(
+            ldd "$f" 2>/dev/null \
+                | awk '/not found/ {print $1}' \
+                | sort -u \
+                | tr '\n' ' ' \
+                || true
+        )"
+        if [[ -n "$m" ]]; then
+            missing="${missing}${missing:+；}${f##*/}: ${m}"
+        fi
+    done
     if [[ -n "$missing" ]]; then
-        fail "postgres 缺少运行时依赖库：${missing}。请将这些库放入应用包 app/lib 目录后重新打包"
+        fail "缺少运行时依赖库：${missing}。请将这些库放入 pgsql/lib 或应用包 app/lib 目录后重新打包"
     fi
 }
 

@@ -31,6 +31,41 @@ done
 ls "$TDIR/lib" | grep -E "pg_search|vector"
 ls "$TDIR/share/extension" 2>/dev/null | grep -cE "pg_search|vector" || ls "$TDIR/share/extension" | grep -cE "pg_search|vector"
 
+echo "== 2b. bundle pg_search BLAS runtime (libopenblas / libgfortran / libquadmath) =="
+# pg_search.so NEEDED libopenblas.so.0；该库并非所有 fnOS 主机默认安装（缺库时
+# shared_preload_libraries 预加载失败，postgres 直接起不来），必须随包分发。
+# 用 Debian bookworm 官方包，与本机 glibc 2.36 / fnOS 1.2.1200 匹配。
+MIRROR="${MIRROR:-https://deb.debian.org/debian}"
+mkdir -p "$OUT/debs"
+for path in \
+  "pool/main/o/openblas/libopenblas0-pthread_0.3.21+ds-4_amd64.deb" \
+  "pool/main/g/gcc-12/libgfortran5_12.2.0-14+deb12u1_amd64.deb" \
+  "pool/main/g/gcc-12/libquadmath0_12.2.0-14+deb12u1_amd64.deb"; do
+  f="$OUT/debs/$(basename "$path")"
+  [[ -s "$f" ]] || curl -sL -m 600 -x "$PROXY" "$MIRROR/$path" -o "$f"
+done
+TMP=$(mktemp -d)
+dpkg -x "$OUT"/debs/libopenblas0-pthread_*.deb "$TMP"
+dpkg -x "$OUT"/debs/libgfortran5_*.deb "$TMP"
+dpkg -x "$OUT"/debs/libquadmath0_*.deb "$TMP"
+# -L 解引用 symlink，按 SONAME 命名落地到 lib/（与 pg_search.so 同目录）
+cp -L "$TMP"/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblas.so.0 "$TDIR/lib/libopenblas.so.0"
+cp -L "$TMP"/usr/lib/x86_64-linux-gnu/libgfortran.so.5 "$TDIR/lib/libgfortran.so.5"
+cp -L "$TMP"/usr/lib/x86_64-linux-gnu/libquadmath.so.0 "$TDIR/lib/libquadmath.so.0"
+rm -rf "$TMP"
+chmod 755 "$TDIR/lib/libopenblas.so.0" "$TDIR/lib/libgfortran.so.5" "$TDIR/lib/libquadmath.so.0"
+# dlopen 的扩展依赖按自身 RUNPATH 解析：设为 $ORIGIN（即 pgsql/lib，库与扩展同目录）
+for so in "$TDIR/lib/pg_search.so" "$TDIR/lib/libopenblas.so.0" "$TDIR/lib/libgfortran.so.5" "$TDIR/lib/libquadmath.so.0"; do
+  patchelf --set-rpath '$ORIGIN' "$so"
+done
+# 依赖自检：任何 not found 都让构建失败
+for f in "$TDIR/bin/postgres" "$TDIR/lib/pg_search.so" "$TDIR/lib/vector.so"; do
+  if ldd "$f" | grep -q "not found"; then
+    echo "MISSING DEPS in $f"; ldd "$f" | grep "not found"; exit 1
+  fi
+done
+ls -la "$TDIR/lib/libopenblas.so.0" "$TDIR/lib/libgfortran.so.5" "$TDIR/lib/libquadmath.so.0"
+
 echo "== 3. pack postgresql.tar.xz =="
 cd "$STAGE"
 tar -cJf "$OUT/postgresql.tar.xz" "$(basename "$TDIR")"

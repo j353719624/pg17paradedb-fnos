@@ -44,10 +44,11 @@ DB_NAME=<向导库名>
 
 ## 构建
 
-见 [build/make-postgresql-tar.sh](build/make-postgresql-tar.sh)：下载 theseus-rs PG17.12 可重定位构建 → 叠加 ParadeDB pg_search / pgdg pgvector 的 .so 与 extension 文件 → 打包 `postgresql.tar.xz` 放入 `app/`，`fnpack build` 即得 FPK。
+见 [build/make-postgresql-tar.sh](build/make-postgresql-tar.sh)：下载 theseus-rs PG17.12 可重定位构建 → 叠加 ParadeDB pg_search / pgdg pgvector 的 .so 与 extension 文件 → 从 Debian bookworm 包补入 pg_search 依赖的 libopenblas.so.0 / libgfortran.so.5 / libquadmath.so.0 并设置 RUNPATH → 打包 `postgresql.tar.xz` 放入 `app/`，`fnpack build` 即得 FPK。
 
 ## 版本
 
+- 17.12.0-3：随包提供 pg_search 依赖的 libopenblas.so.0 / libgfortran.so.5 / libquadmath.so.0 并设置 RUNPATH，修复未安装 libopenblas 的主机上全新安装因预加载 pg_search 失败而回滚的问题；安装依赖检查覆盖 pg_search.so / vector.so
 - 17.12.0-2：修复扩展可能未真正安装却提示成功；pg_hba 自定义规则文件；安装/升级前自动数据快照；卸载快速关闭并校验进程退出
 - 17.12.0-1：PostgreSQL 17.12 + pg_search 0.25.11 + pgvector 1.0.0
 
